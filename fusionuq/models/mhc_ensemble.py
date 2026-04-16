@@ -65,6 +65,7 @@ class MHCEnsemble:
         self.device = device
         self.default_dtype = default_dtype
         self._calculators: dict[str, object] = {}
+        self._mace_mh_available: bool | None = None  # None = not yet checked
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -87,13 +88,15 @@ class MHCEnsemble:
                     device=self.device,
                     default_dtype=self.default_dtype,
                 )
+                self._mace_mh_available = True
             except (ImportError, TypeError):
                 # mace_mh not available in this mace-torch version — fall back
                 # to standard mace_mp (no head-specific UQ, but API-compatible)
+                self._mace_mh_available = False
                 warnings.warn(
-                    f"mace_mh not available in installed mace-torch; "
-                    f"falling back to mace_mp for head '{head}'. "
-                    f"Ensemble std will be zero (no true UQ). Upgrade mace-torch when mace_mh is released.",
+                    "MACE-MH-1 not available. All heads return identical "
+                    "predictions — ensemble UQ is inactive. Consider using "
+                    "ModelSizeEnsemble as an alternative.",
                     RuntimeWarning,
                     stacklevel=2,
                 )
@@ -106,6 +109,17 @@ class MHCEnsemble:
                 )
             self._calculators[head] = calc
         return self._calculators[head]
+
+    @property
+    def is_active(self) -> bool:
+        """Return True only if mace_mh was successfully imported.
+
+        Returns False when the fallback to mace_mp is in effect (meaning all
+        heads produce identical predictions and UQ is a no-op). Returns False
+        before any calculator has been loaded (since mace_mh availability is
+        unknown until the first ``_get_calculator`` call).
+        """
+        return self._mace_mh_available is True
 
     # ------------------------------------------------------------------
     # Public API
